@@ -1,0 +1,64 @@
+name: Public project checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node test.cjs
+      - name: Exercise the browser offline
+        if: hashFiles('index.html') != ''
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1 pngjs@7.0.0 jsqr@1.4.0
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          export CHROME="$(which google-chrome)"
+          node <<'JS'
+          const assert = require('node:assert/strict')
+          const {chromium} = require('playwright-core')
+          const {pathToFileURL} = require('node:url')
+          async function test() {
+            const browser = await chromium.launch({executablePath: process.env.CHROME})
+            try {
+              for (const width of [1000,390]) {
+                const page = await browser.newPage({viewport:{width,height:850}})
+                await page.context().setOffline(true)
+                await page.goto(pathToFileURL('index.html').href)
+                const input = page.locator('#value')
+                const output = page.locator('output')
+                const heading = await page.innerText('h1')
+                if (heading.includes('SHA')) {
+                  await page.setInputFiles('#file',{name:'example.txt',mimeType:'text/plain',buffer:Buffer.from('abc')})
+                  await input.fill('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+                  await page.click('button')
+                  await page.getByText(/^Match/).waitFor()
+                } else if (heading.includes('QR')) {
+                  await input.fill('https://www.fullstopsolution.in')
+                  await page.click('button')
+                  const png = require('pngjs').PNG.sync.read(await page.locator('output img').screenshot())
+                  assert.equal(require('jsqr')(new Uint8ClampedArray(png.data),png.width,png.height)?.data,'https://www.fullstopsolution.in')
+                } else {
+                  await page.click('#generate')
+                  assert.match(await output.innerText(),/^[a-zA-Z0-9_-]{24}$/)
+                  await input.fill('https://example.org/?item=4&utm_source=news')
+                  await page.getByText('Clean link').click()
+                  assert.equal(await output.innerText(),'https://example.org/?item=4')
+                }
+                assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+                await page.screenshot({path:'browser-'+width+'.png',fullPage:true})
+                await page.close()
+              }
+            } finally { await browser.close() }
+          }
+          test().catch(error=>{console.error(error);process.exitCode=1})
+          JS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: hashFiles('index.html') != ''
+        with:
+          name: browser-previews
+          path: browser-*.png
+          retention-days: 7
