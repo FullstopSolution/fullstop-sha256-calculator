@@ -1,0 +1,5 @@
+const assert=require('node:assert/strict')
+const read=f=>require('node:fs').readFileSync(f,'utf8')
+const source=read('core.js') 
+const run=new Function('assert','read',source+'\nreturn (async()=>{'+"const h=await digest(new TextEncoder().encode('abc'))\n  assert.equal(h,'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')\n  assert.equal(compare(h,h.toUpperCase()),'Match')\n  assert.equal(compare(h,'0'.repeat(64)),'Mismatch')\n  assert.throws(()=>compare(h,'z'))"+'})()')
+run(assert,read).then(()=>console.log('Passed'))

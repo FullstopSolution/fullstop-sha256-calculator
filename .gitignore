@@ -1,0 +1,13 @@
+.DS_Store
+.env*
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+node_modules/
+coverage/
+dist/
+*.log
+*.zip
+*.local
